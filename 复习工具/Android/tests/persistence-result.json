@@ -1,1 +1,0 @@
-[{"name":"write actual app progress and favorite to storage","pass":true},{"name":"read restored progress and favorite after independent startup","pass":true},{"name":"restore previous exact practice round and answer","pass":true},{"name":"frozen data counts","pass":true}]

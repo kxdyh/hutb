@@ -129,9 +129,9 @@ public partial class MainWindow
 
     void PaperList()
     {
-        Heading("HUTB / ORIGINAL DOCUMENTS","整卷资料库",$"{papers.Count} 份原始资料 · 独立于可刷题题库 · 原卷未授权再分发时仅提供来源入口");
+        Heading("","整卷资料库",$"{papers.Count} 份原卷");
         var info=V();
-        Add(info,T("可选离线资料包",16,true),T(Directory.Exists(offlineRoot)?"已关联本机资料目录；打开时核对原文件。":"安装器不内置原始 PDF、Word 或图片；可关联原卷资料所在文件夹，或打开公开来源。",13,false,Muted));
+        Add(info,T("离线资料包",16,true),T(Directory.Exists(offlineRoot)?"已关联资料目录":"选择原卷所在文件夹，或打开来源链接。",13,false,Muted));
         info.Children.Add(Btn("选择上游离线资料包",SelectOfflineRoot,false));if(HasReviewCatalog())info.Children.Add(Btn(Directory.Exists(reviewRoot)?"更换本机待审资料目录":"选择本机待审资料目录",SelectReviewRoot,false));
         surface.Children.Add(Box(info));
         var course = new ComboBox{Height=38,Margin=new Thickness(0,0,0,8),ItemsSource=new[]{"全部课程"}.Concat(papers.Select(p=>p.Course).Distinct().OrderBy(s=>s)).ToList()};
@@ -143,7 +143,7 @@ public partial class MainWindow
         searchBox.KeyDown+=(s,e)=>{if(e.Key==Key.Enter){paperSearch=searchBox.Text.Trim();paperPage=0;Go("papers");e.Handled=true;}};
         var list=FilterPapers();
         paperPage=Math.Clamp(paperPage,0,Math.Max(0,(list.Count-1)/PapersPerPage));
-        surface.Children.Add(T($"原卷入口 {list.Count} 份  ·  选中后阅读原件或开始本卷已录入题目",13,false,Muted));
+        surface.Children.Add(T($"当前 {list.Count} 份原卷",13,false,Muted));
         if(list.Count==0) surface.Children.Add(Box(T("当前没有符合条件的原卷。",16,false,Muted)));
         foreach(var p in list.Skip(paperPage*PapersPerPage).Take(PapersPerPage))
         {
@@ -151,7 +151,7 @@ public partial class MainWindow
             var panel=V();
             Add(panel,T(p.Course+"  /  "+p.Format.ToUpperInvariant()+(p.Pages is > 0?$"  ·  {p.Pages} 页":""),12,true,Green),
                 T(p.Title,18,true,Ink,new Thickness(0,4,0,4)),
-                T(count>0?$"{count} 道已录入题目 · 原卷可独立阅读":"仅原卷阅读（未转为可刷题）",13,false,Muted));
+                T(count>0?$"{count} 道可刷题":"仅原卷阅读",13,false,Muted));
             var c=Box(panel);c.Cursor=Cursors.Hand;c.MouseLeftButtonUp+=(s,e)=>{selectedPaper=p;Go("paper");};surface.Children.Add(c);
         }
         if(list.Count>PapersPerPage)
@@ -170,17 +170,17 @@ public partial class MainWindow
         var prev=Btn("← 上一份",()=>{selectedPaper=list[ix-1];Go("paper");},false);prev.IsEnabled=ix>0;
         var next=Btn("下一份 →",()=>{selectedPaper=list[ix+1];Go("paper");},false);next.IsEnabled=ix>=0&&ix+1<list.Count;
         Add(top,prev,next);surface.Children.Add(top);
-        Heading(p.Course+" / ORIGINAL DOCUMENT",p.Title,$"{p.Format.ToUpperInvariant()}"+(p.Pages is >0?$" · {p.Pages} 页":"")+(ix>=0?$" · 第 {ix+1}/{list.Count} 份":""));
+        Heading(p.Course,p.Title,$"{p.Format.ToUpperInvariant()}"+(p.Pages is >0?$" · {p.Pages} 页":"")+(ix>=0?$" · 第 {ix+1}/{list.Count} 份":""));
         var local=ResolveOffline(p,RootFor(p),false,out var reason);
         var details=V();
         Add(details,T("原卷阅读",20,true),
-            T(local!=null?"本机原卷已找到。打开时自动核验 SHA-256。":"离线原件未关联或不可用；可选择资料包，或者阅读公开来源。",14,false,Muted),
+            T(local!=null?"已找到本机原卷":"未找到本机原卷",14,false,Muted),
             T(string.IsNullOrWhiteSpace(p.ShareStatus)?"资料权限以来源为准。":p.ShareStatus,12,false,Muted));
         var open=Btn("打开本机原卷",()=>OpenOriginal(p));open.IsEnabled=local!=null;
         var online=Btn("打开上游来源 ↗",()=>OpenSource(p),false);online.IsEnabled=IsUpstreamLink(p.Source,out _);
         var actions=H();Add(actions,open,online,Btn("选择资料包",p.Origin=="local-contribution"?SelectReviewRoot:SelectOfflineRoot,false));details.Children.Add(actions);
         surface.Children.Add(Box(details));
-        var practice=V();Add(practice,T("按原卷刷题",20,true),T(ids.Count>0?$"{ids.Count} 道题可使用原刷题功能；原卷其他内容请从上方阅读。":"暂无可靠的结构化题目。本卷仅供阅读，不将文档页面虚构成题目。",14,false,Muted));
+        var practice=V();Add(practice,T("按原卷刷题",20,true),T(ids.Count>0?$"{ids.Count} 道可刷题":"暂无可刷题，仅供阅读",14,false,Muted));
         var filters=H();foreach(var pair in TypeFilters()){var key=pair.Item1;filters.Children.Add(Btn(pair.Item2,()=>{paperMode=key;Go("paper");},paperMode==key));}practice.Children.Add(filters);var filtered=ids.Where(id=>MatchQuestionType(items[id].q,paperMode)).ToList();practice.Children.Add(T($"当前筛选 {filtered.Count} / {ids.Count} 题",13,false,Muted));var start=Btn("按原卷顺序开始",()=>Start(filtered,"practice",p.Title));start.IsEnabled=filtered.Count>0;practice.Children.Add(start);
         surface.Children.Add(Box(practice));
         if(RelativePaperPath(p.Path)) surface.Children.Add(T("原目录："+p.Path,12,false,Muted));

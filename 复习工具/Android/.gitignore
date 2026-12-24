@@ -2,8 +2,8 @@
 /release/
 /android/.signing/
 /android/build/
-/chrome-tests/
-/compilecheck/
-/chrome_test_dom.html
-/chrome_test_stderr.txt
-/tests/harness.html
+/android/release/
+*.apk
+*.p12
+*.jks
+*.keystore
