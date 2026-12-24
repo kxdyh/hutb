@@ -1,30 +1,20 @@
-# Windows 原生复习工具：构建说明（不含题库）
+# HUTB期末复习 Windows
 
-该目录是源码审阅副本，只有项目源文件、构建脚本、原图标和许可核查文件，不含用户题库、原始试卷或学习进度。应用使用 WPF / .NET 10 x64。
+非学校官方的离线学习交流工具。选择科目、客观题/主观题、具体题型或试卷，顺序/随机练习；模拟测验只采用有原资料答案且允许自动判分的客观题。原资料答案不代表校方认证；AI参考答案需自行复查，缺失答案不自动判分。收藏、错题与学习记录保存在本机，不发送到网络。本应用不内置原卷文件、不打开外部资料链接，题目出处只作为纯文本显示。
 
-## 审核版构建
+## Windows 安装
+下载 HutbStudy-Setup-1.0.0.exe，双击按提示完成安装；Windows x64，无需管理员权限或另装 .NET。也可直接运行 HutbStudyPublic.exe 便携程序。程序本身未做商业代码签名，首次运行时依据系统提示确认来源及发布文件 SHA-256。首次启动仅在未有新版记录时尝试读取旧完整学习记录，不修改原应用数据。
 
-1. 准备经批准作为本机审核的数据清单，JSON 对象中包含 banks 数组与 papers 数组。
-2. 在源码目录上一级新建 release-review。运行 Python：
+## 源码构建
+需要 Windows x64、.NET 10 SDK、Python 3.10+、Inno Setup 6.5+。本次验证环境为 .NET SDK 10.0.400 / Inno Setup 6.7.1。冻结数据 8588 道题、129 个出处；原始 JSON SHA-256: 38de15e4caa001643d9dee0aef36b02aab2c893d4bafcedd9a8d95ee9ebf44d6。Release 提供离线题库压缩数据（gzip 的 SHA-256 与展开 JSON 不同）；prepare_unified.py 会验证展开后的 SHA 以及批准图片哈希。approved_image_hashes.json 为清洁PNG白名单。运行：
 
-   python prepare_data.py "<本机审核清单.json>" "..\release-review\payload" --scope review --expected-sha "<冻结清单SHA256>"
+``powershell
+python .\prepare_unified.py .\question_bank.json.gz ..\release-simplified-final\payload --expected-sha 38de15e4caa001643d9dee0aef36b02aab2c893d4bafcedd9a8d95ee9ebf44d6 --expected-questions 8588 --expected-papers 129 --image-allowlist .\approved_image_hashes.json
+$payload=(Resolve-Path ..\release-simplified-final\payload).Path
+dotnet publish .\HutbStudy.csproj -c Release -r win-x64 --self-contained true "-p:BanksResource=$payload\banks.json.gz" "-p:PapersResource=$payload\papers.json.gz" "-p:ImagesResource=$payload\images.zip" -p:IncludeNativeLibrariesForSelfExtract=true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -o ..\release-simplified-final\publish
+New-Item -ItemType Directory -Force ..\release-simplified-final\notices | Out-Null
+Copy-Item .\notices\* ..\release-simplified-final\notices -Recurse -Force
+& 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe' .\setup_unified.iss
+``
 
-3. 从源码目录内运行（把输入路径替换为真实绝对路径）：
-
-   dotnet publish HutbStudy.csproj -c Release -r win-x64 --self-contained true -p:AssemblyName=HutbStudyReview "-p:BanksResource=<payload>\banks.json.gz" "-p:PapersResource=<payload>\papers.json.gz" -p:IncludeNativeLibrariesForSelfExtract=true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -o "..\release-review\publish"
-
-4. 在 release-review/notices 放置运行时许可文件及本目录 notices 内容后，用 Inno Setup 6 编译 setup_review.iss。检查新安装 AppId（BB49D044-047D-4CA7-A42C-83FB8AE04324），与旧期末复习软件完全分开。
-5. 运行 EXE --self-test 和 --qa，查看相同目录的自检文件。设置 HUTB_QA_OFFLINE_ROOT 与 HUTB_QA_LOCAL_ROOT 为真实原件资料根才能做原件 SHA256 验收。
-
-## 公开版须单独审批
-
-prepare_data.py --scope public 默认拒绝结构化题库，除非输入是已经逐项审核明确获准公开的清单，并显式提供 --public-approved。只含上游公开来源链接的入口可单独构建；不得用本机审核清单加一个开关冒充许可。公开版 AssemblyName 使用 HutbStudy，并制作不同安装标识；不使用本机审核包安装脚本。此构建脚本的路径、ID校验不是完整隐私审查。代码发布许可也须另行核对。
-
-## 使用及测试
-
-- 保留绿/米白的自主设计、书页图标、习题卡、收藏、错题本、本机进度、顺序与随机刷题。
-- 整卷资料页面按科目/标题检索，原件的 SHA256 不匹配、Git LFS 仅为指针、路径遍历及非法后缀一律拒绝打开；公开来源链接限制为指定 GitHub 仓库文件。
-- 原卷阅读通过系统文件查看器，按上下卷切换；仅有原卷、未录入题目时不制造题目。
-- 参考答案和缺答案不自动判对错；可靠来源客观题才自动判，模拟考试也只允许此类题。
-- 专用本机审核进度在 LocalAppData/HutbStudyReview/Progress。旧版本和未来公开版均分开。
-- 本次没有执行安装，也没有自动发布。安装器不携带大体积原始文档。
+许可证及第三方通知见 notices。原卷/资料题目文字版权不等同于本应用源码许可。

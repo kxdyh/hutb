@@ -38,7 +38,10 @@
 
 ### 配套全题库刷题APP与Windows程序
 
-[Android 与 Windows 配套刷题工具、构建说明及下载入口](./配套全题库刷题APP与Windows程序)。统一题库6295题，支持客观题、主观题和细分题型筛选；无原始可靠答案的题目已逐题处理，其中996道补充AI参考答案（建议手动复查），10道保留待核说明。
+[Android 与 Windows 的《HUTB期末复习》、构建说明及下载入口](./配套全题库刷题APP与Windows程序)。两端统一离线题库 8,588 题；原资料答案 6,194 道、非官方参考答案 2,363 道（AI参考 1,968 道、其他非官方参考 395 道），原题待核 31 道。以上均非校方认证。
+
+- [Android APK 下载](https://github.com/kxdyh/hutb/releases/download/hutb-study-20261224-v1.1.1/HUTB_Study_Android.apk)
+- [Windows x64 安装包下载](https://github.com/kxdyh/hutb/releases/download/hutb-study-20261224-v1.1.1/HutbStudy-Setup-1.0.0.exe)
 
 ## 🔎 如何使用
 

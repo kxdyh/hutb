@@ -5,7 +5,8 @@ param(
     [string]$OutputApk,
     [string]$Sdk,
     [string]$Jdk,
-    [string]$BuildTools = '36.0.0'
+    [string]$BuildTools = '36.0.0',
+    [string]$BuildDir = (Join-Path $PSScriptRoot 'build')
 )
 $ErrorActionPreference = 'Stop'
 
@@ -88,8 +89,9 @@ if (!$OutputApk) {
 }
 $OutputApk = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputApk)
 $assets = (Resolve-Path -LiteralPath $AssetDir).Path
-$icon = Join-Path $assets 'art\launcher.png'
-if (!(Test-Path -LiteralPath $icon)) { $icon = Join-Path $PSScriptRoot '..\original\icon.png' }
+$icon = Join-Path $assets 'icon.png'
+if (!(Test-Path -LiteralPath $icon)) { throw 'Missing custom HUTB icon.png' }
+if ((Get-FileHash -LiteralPath $icon -Algorithm SHA256).Hash -ne 'FF17FF51E2D58963160FD19D8DBEF76041C23F0AE219946E6766037BE2381551') { throw 'Unexpected launcher icon; refusing old image' }
 foreach ($item in @($platform, "$tools\aapt2.exe", "$tools\lib\d8.jar",
                     "$tools\lib\apksigner.jar", "$tools\zipalign.exe",
                     "$jdkPath\bin\javac.exe", $java, "$assets\index.html", $icon)) {
@@ -101,7 +103,7 @@ if (![string]::Equals([IO.Path]::GetExtension($OutputApk), '.apk', 'OrdinalIgnor
 
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 Add-Type -AssemblyName System.IO.Compression
-$build = Join-Path $PSScriptRoot 'build'
+$build = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($BuildDir)
 $stage = Join-Path $build ([Guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($stage)
 $previousPassword = $env:SHIROHA_LOCAL_APK_PASSWORD
@@ -115,19 +117,21 @@ try {
     Copy-Item -LiteralPath $inputAssets -Destination 'assets' -Recurse
     $assets='assets'
     $utf8=[Text.UTF8Encoding]::new($false)
-    Copy-Item -LiteralPath '..\..\res' -Destination 'res' -Recurse
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'res') -Destination 'res' -Recurse
+    Copy-Item -LiteralPath $manifestPath -Destination 'AndroidManifest.xml'
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'src\MainActivity.java') -Destination 'MainActivity.java'
     New-Item -ItemType Directory -Path 'res\drawable-nodpi','classes','dex' | Out-Null
     Copy-Item -LiteralPath $icon -Destination 'res\drawable-nodpi\launcher_art.png'
     Invoke-ShirohaTool "$tools\aapt2.exe" @(
         'compile', '--dir', 'res', '--no-crunch', '-o', 'resources.zip'
     )
     Invoke-ShirohaTool "$tools\aapt2.exe" @(
-        'link', '-o', 'app.apk', '--manifest', '..\..\AndroidManifest.xml',
+        'link', '-o', 'app.apk', '--manifest', 'AndroidManifest.xml',
         '-I', $platform, '-A', $assets, 'resources.zip'
     )
     Invoke-ShirohaTool "$jdkPath\bin\javac.exe" @(
         '--release', '8', '-Xlint:-options', '-encoding', 'UTF-8', '-g:none',
-        '-classpath', $platform, '-d', 'classes', '..\..\src\MainActivity.java'
+        '-classpath', $platform, '-d', 'classes', 'MainActivity.java'
     )
     $classes = @(Get-ChildItem -LiteralPath 'classes' -Filter '*.class' -File -Recurse |
         ForEach-Object { Resolve-Path -LiteralPath $_.FullName -Relative })

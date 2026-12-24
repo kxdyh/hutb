@@ -2,12 +2,7 @@ package org.hutbstudy.papers.local;
 
 import android.app.Activity;
 import android.content.Intent;
-import android.database.Cursor;
-import android.provider.DocumentsContract;
 import android.webkit.JavascriptInterface;
-import org.json.JSONArray;
-import org.json.JSONObject;
-import java.security.MessageDigest;
 import android.content.res.AssetManager;
 import android.graphics.Insets;
 import android.net.Uri;
@@ -37,11 +32,14 @@ public final class MainActivity extends Activity {
     private static final int PAPER = 0xfff5f1e9;
     private WebView browser;
     private FrameLayout frame;
-    private JSONArray catalog;
-    private String pendingPaper;
 
     @Override protected void onCreate(Bundle savedState) {
         super.onCreate(savedState);
+        String retiredFolder=getPreferences(MODE_PRIVATE).getString("paperFolder","");
+        if(!retiredFolder.isEmpty()){
+            try{getContentResolver().releasePersistableUriPermission(Uri.parse(retiredFolder),Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(RuntimeException ignored){}
+            getPreferences(MODE_PRIVATE).edit().remove("paperFolder").apply();
+        }
         frame = new FrameLayout(this);
         frame.setBackgroundColor(PAPER);
         // PhoneWindow needs its decor view before getInsetsController() on API 30+.
@@ -65,7 +63,6 @@ public final class MainActivity extends Activity {
         settings.setAllowFileAccess(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         settings.setBlockNetworkLoads(true);
-        catalog=readCatalog();
         browser.addJavascriptInterface(new PaperBridge(),"HutbFiles");
         browser.setWebViewClient(new LocalAssets(getAssets()));
         browser.setWebChromeClient(new WebChromeClient());
@@ -77,191 +74,20 @@ public final class MainActivity extends Activity {
 
 
     private final class PaperBridge {
-        @JavascriptInterface public void pickFolder() {
-            runOnUiThread(() -> {
-                try {
-                    Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
-                    i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
-                    startActivityForResult(i, 70);
-                } catch (RuntimeException e) { notifyUser("文件管理器不可用"); }
-            });
-        }
-        @JavascriptInterface public void forgetFolder() {
-            runOnUiThread(() -> {
-                String old = getPreferences(MODE_PRIVATE).getString("paperFolder", "");
-                if (!old.isEmpty()) {
-                    try { getContentResolver().releasePersistableUriPermission(Uri.parse(old), Intent.FLAG_GRANT_READ_URI_PERMISSION); }
-                    catch (RuntimeException ignored) {}
+        @JavascriptInterface public String imageData(String digest) {
+            if(digest==null || !digest.matches("[a-f0-9]{64}"))return "";
+            try (java.io.InputStream in=getAssets().open("question-images/"+digest+".png",AssetManager.ACCESS_STREAMING)) {
+                java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();
+                byte[] buffer=new byte[32768]; int n; long total=0;
+                while((n=in.read(buffer))!=-1) {
+                    total+=n; if(total>32L*1024*1024)return "";
+                    out.write(buffer,0,n);
                 }
-                getPreferences(MODE_PRIVATE).edit().remove("paperFolder").apply();
-                notifyUser("资料文件夹已取消关联");
-            });
+                return "data:image/png;base64,"+android.util.Base64.encodeToString(out.toByteArray(),android.util.Base64.NO_WRAP);
+            } catch (IOException ignored) { return ""; }
         }
-        @JavascriptInterface public void openPaper(String id) {
-            runOnUiThread(() -> {
-                JSONObject paper = lookupPaper(id);
-                if (paper == null) { notifyUser("资料不存在"); return; }
-                String folder = getPreferences(MODE_PRIVATE).getString("paperFolder", "");
-                if (!folder.isEmpty()) {
-                    notifyUser("正在核对原卷文件…");
-                    new Thread(() -> {
-                        try {
-                            Uri uri = findInTree(Uri.parse(folder),paper.optString("offlinePath",paper.optString("path")));
-                            if(uri==null) uri=findInTree(Uri.parse(folder),paper.optString("path"));
-                            if (uri != null && matchesPaper(uri,paper)) {
-                                final Uri verified=uri; runOnUiThread(() -> viewDocument(verified,paper)); return;
-                            }
-                        } catch (Exception ignored) {}
-                        runOnUiThread(() -> {
-                            notifyUser("关联文件夹中未找到匹配原卷，请手动选择文件");
-                            pickOne(paper);
-                        });
-                    }).start();
-                } else pickOne(paper);
-            });
-        }
-        @JavascriptInterface public void openSource(String id) {
-            runOnUiThread(() -> {
-                JSONObject p = lookupPaper(id);
-                if (p==null) return;
-                Uri uri=Uri.parse(p.optString("source"));
-                if (!"https".equals(uri.getScheme()) || !"github.com".equals(uri.getAuthority()) ||
-                    uri.getPath()==null || !uri.getPath().startsWith("/Xunguoyeqiaoxi/hutb/blob/")) {
-                    notifyUser("暂无安全的公开原卷链接"); return;
-                }
-                try { startActivity(new Intent(Intent.ACTION_VIEW, uri)); }
-                catch (RuntimeException e) { notifyUser("请安装浏览器后打开来源"); }
-            });
-        }
+
     }
-    private JSONObject lookupPaper(String id) {
-        if (id==null || id.length()>128 || catalog==null) return null;
-        for (int k=0;k<catalog.length();k++) {
-            JSONObject row=catalog.optJSONObject(k);
-            if (row!=null && id.equals(row.optString("paperId"))) return row;
-        }
-        return null;
-    }
-    private JSONArray readCatalog() {
-        try (java.io.InputStream in=getAssets().open("papers.json")) {
-            java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();
-            byte[] buffer=new byte[8192]; int n;
-            while((n=in.read(buffer))!=-1) out.write(buffer,0,n);
-            return new JSONArray(out.toString("UTF-8"));
-        } catch (Exception failure) { return new JSONArray(); }
-    }
-    private void pickOne(JSONObject paper) {
-        if(isFinishing())return;
-        pendingPaper=paper.optString("paperId");
-        getPreferences(MODE_PRIVATE).edit().putString("pendingPaper",pendingPaper).apply();
-        try {
-            Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);
-            i.addCategory(Intent.CATEGORY_OPENABLE);
-            i.setType(mimePaper(paper));
-            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            startActivityForResult(i,71);
-        } catch (RuntimeException e) { notifyUser("无法打开系统文件选择器"); pendingPaper=null; }
-    }
-    @Override protected void onActivityResult(int request, int result, Intent data) {
-        super.onActivityResult(request,result,data);
-        if (request==71 && result!=RESULT_OK) {
-            pendingPaper=null;
-            getPreferences(MODE_PRIVATE).edit().remove("pendingPaper").apply();
-            return;
-        }
-        if (result!=RESULT_OK || data==null || data.getData()==null) return;
-        Uri uri=data.getData();
-        if (!"content".equals(uri.getScheme())) { notifyUser("只接受系统文件选择器提供的文档"); return; }
-        if (request==70) {
-            try {
-                String prior=getPreferences(MODE_PRIVATE).getString("paperFolder","");
-                getContentResolver().takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                getPreferences(MODE_PRIVATE).edit().putString("paperFolder",uri.toString()).apply();
-                if (!prior.isEmpty() && !prior.equals(uri.toString())) {
-                    try { getContentResolver().releasePersistableUriPermission(Uri.parse(prior),Intent.FLAG_GRANT_READ_URI_PERMISSION); }
-                    catch (RuntimeException ignored) {}
-                }
-                notifyUser("关联成功：现在可从该文件夹按目录查找原卷");
-            } catch (RuntimeException e) { notifyUser("无法保留该文件夹的只读授权"); }
-            return;
-        }
-        if (request==71) {
-            String id=pendingPaper!=null?pendingPaper:getPreferences(MODE_PRIVATE).getString("pendingPaper","");
-            JSONObject p=lookupPaper(id);
-            pendingPaper=null;
-            getPreferences(MODE_PRIVATE).edit().remove("pendingPaper").apply();
-            if (p==null) return;
-            notifyUser("正在核对原卷文件…");
-            new Thread(() -> {
-                try {
-                    if (matchesPaper(uri,p)) {
-                        runOnUiThread(() -> viewDocument(uri,p)); return;
-                    }
-                } catch (Exception ignored) {}
-                runOnUiThread(() -> notifyUser("文件校验不符，未打开：请选原始资料（不是 Git LFS 指针）"));
-            }).start();
-        }
-    }
-    private Uri findInTree(Uri tree, String relative) {
-        if (relative.isEmpty() || relative.startsWith("/") || relative.contains("\\") || relative.contains(":")) return null;
-        String parent=DocumentsContract.getTreeDocumentId(tree);
-        String[] names=relative.split("/");
-        for (String name:names) {
-            if (name.isEmpty()||".".equals(name)||"..".equals(name)) return null;
-            Uri children=DocumentsContract.buildChildDocumentsUriUsingTree(tree,parent);
-            String found=null;
-            try (Cursor cursor=getContentResolver().query(children,
-                  new String[]{DocumentsContract.Document.COLUMN_DOCUMENT_ID,DocumentsContract.Document.COLUMN_DISPLAY_NAME},
-                  null,null,null)) {
-                if (cursor==null) return null;
-                while(cursor.moveToNext()) {
-                    if (name.equals(cursor.getString(1))) { found=cursor.getString(0); break; }
-                }
-            }
-            if (found==null) return null;
-            parent=found;
-        }
-        return DocumentsContract.buildDocumentUriUsingTree(tree,parent);
-    }
-    private boolean matchesPaper(Uri uri, JSONObject paper) throws Exception {
-        String expected=paper.optString("sha256");
-        if(!expected.matches("(?i)[a-f0-9]{64}") || !"content".equals(uri.getScheme())) return false;
-        MessageDigest digest=MessageDigest.getInstance("SHA-256");
-        long nread=0;
-        try (java.io.InputStream in=getContentResolver().openInputStream(uri)) {
-            if(in==null) return false;
-            byte[] bytes=new byte[128*1024]; int n;
-            while((n=in.read(bytes))!=-1) {
-                nread+=n;
-                if(nread>800L*1024*1024) return false;
-                digest.update(bytes,0,n);
-            }
-        }
-        StringBuilder computed=new StringBuilder();
-        for (byte v:digest.digest()) computed.append(String.format(Locale.US,"%02x",v&255));
-        return expected.equalsIgnoreCase(computed.toString());
-    }
-    private String mimePaper(JSONObject p) {
-        switch(p.optString("format").toLowerCase(Locale.US)) {
-            case "pdf": return "application/pdf";
-            case "doc": return "application/msword";
-            case "docx": return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-            case "png": return "image/png";
-            case "jpg": case "jpeg": return "image/jpeg";
-            case "webp": return "image/webp";
-            default: return "*/*";
-        }
-    }
-    private void viewDocument(Uri uri, JSONObject p) {
-        if(isFinishing()) return;
-        Intent i=new Intent(Intent.ACTION_VIEW);
-        i.setDataAndType(uri,mimePaper(p));
-        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        i.setClipData(android.content.ClipData.newRawUri("原卷",uri));
-        try { startActivity(Intent.createChooser(i,"打开原卷")); }
-        catch (RuntimeException e) { notifyUser("没有兼容的文档查看器。请安装 PDF / Office / 图片查看器。"); }
-    }
-    private void notifyUser(String s) { android.widget.Toast.makeText(this,s,android.widget.Toast.LENGTH_LONG).show(); }
 
     // Keep newer platform types out of Android 6-10's class verification.
     private static final class Api30 {
